@@ -1,0 +1,418 @@
+const $ = (s) => document.querySelector(s),
+  sheet = $("#sheet"),
+  next = new Date().getFullYear() + 1;
+let key = null,
+  year = next,
+  friends = false,
+  members = [],
+  me,
+  timer,
+  busy = false,
+  seq = 0,
+  rooms = [],
+  user,
+  client;
+const base = location.origin + location.pathname;
+const pending = "moyeo:invite:" + location.pathname;
+let invite =
+  new URLSearchParams(location.hash.slice(1)).get("invite") ||
+  sessionStorage.getItem(pending);
+function clearInvite() {
+  invite = null;
+  sessionStorage.removeItem(pending);
+}
+async function boot() {
+  if (invite) {
+    if (!/^[0-9a-f-]{36}$/i.test(invite)) clearInvite();
+    else sessionStorage.setItem(pending, invite);
+    if (location.hash.startsWith("#invite="))
+      history.replaceState(null, "", base);
+  }
+  if (!window.MOYEO?.url || !MOYEO.publishableKey) return;
+  client = window.supabase.createClient(MOYEO.url, MOYEO.publishableKey, {
+    auth: {
+      flowType: "pkce",
+      storageKey: "moyeo-" + new URL(MOYEO.url).hostname,
+    },
+  });
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  user = data.session?.user;
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT" || (session && session.user.id !== user?.id))
+      location.replace(base);
+  });
+  if (!user) {
+    if (invite) login();
+    return;
+  }
+  key = localStorage.getItem("moyeo:" + user.id);
+  try {
+    await api("read");
+  } catch (e) {
+    if (!key) throw e;
+    key = null;
+    await api("read");
+  }
+  if (invite || !me) join();
+}
+function login() {
+  if (!client)
+    return modal(
+      "배포 설정이 필요해요",
+      "<p>현재 예시 화면입니다. Supabase 연결 후 구글 로그인과 기록 저장을 사용할 수 있어요.</p>",
+    );
+  modal(
+    "모여 시작하기",
+    "<p>구글 계정으로 로그인하면 휴대폰을 바꿔도 기록을 이어갈 수 있어요.</p>",
+    "Google로 계속하기",
+    async () => {
+      const { error } = await client.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: base },
+      });
+      if (error) throw error;
+    },
+  );
+}
+
+const icons = ["🏃", "📚", "💰", "🏋️", "✈️", "🎯"],
+  colors = ["#00b47c", "#8970ec", "#ffa531", "#5196eb", "#ef788c", "#18afbc"];
+const esc = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+const fmt = (n) => n.toLocaleString("ko-KR", { maximumFractionDigits: 6 }),
+  total = (g) => g.records.reduce((a, r) => a + r.value, 0),
+  rate = (g) => Math.min(100, Math.floor((total(g) * 100) / g.target + 1e-9));
+const goals = (m) => m?.goals.filter((g) => g.year === year) || [];
+const sample = [
+  ["러닝 500km 달리기", 500, "km", 210],
+  ["책 30권 읽기", 30, "권", 18],
+  ["여행 자금 모으기", 300, "만원", 75],
+].map(([title, target, unit, value], icon) => ({
+  title,
+  target,
+  unit,
+  icon,
+  records: [{ value }],
+  year: next,
+  id: String(icon),
+}));
+$("#year").innerHTML = Array.from(
+  { length: Math.max(3, next - 2024) },
+  (_, i) => next + 1 - i,
+)
+  .map(
+    (y) =>
+      `<option value="${y}" ${y === year ? "selected" : ""}>${y}년</option>`,
+  )
+  .join("");
+$("#year").onchange = (e) => {
+  year = +e.target.value;
+  draw();
+};
+function toast(msg) {
+  let t = $("#toast");
+  if (sheet.open) sheet.append(t);
+  else document.body.append(t);
+  t.hidden = false;
+  t.textContent = msg;
+  clearTimeout(timer);
+  timer = setTimeout(() => (t.hidden = true), 3000);
+}
+function draw() {
+  me = members.find((m) => m.me);
+  const demo = !user && year === next,
+    gs = demo ? sample : goals(me),
+    others = members.filter((m) => !m.me);
+  $("#profile").textContent = Array.from(me?.name || "")[0] || "나";
+  $("#hero").innerHTML =
+    `<span>${year}년 나의 달성률</span><b>${Math.round(gs.reduce((a, g) => a + rate(g), 0) / (gs.length || 1))}%</b><small>목표 ${gs.length}개 &nbsp;·&nbsp; ${gs.filter((g) => rate(g) === 100).length}개 달성</small>`;
+  document
+    .querySelectorAll("nav button")
+    .forEach((b, i) => b.classList.toggle("on", i === +friends));
+  $("#list").innerHTML = friends
+    ? `<div class="row"><h2>함께하는 친구 <em>${others.length}</em></h2><button class="push green" data-a="invite">＋ 친구 초대</button></div>` +
+      (others
+        .map(
+          (m) =>
+            `<div class="row member"><span class="avatar">${esc(m.name[0])}</span><b>${esc(m.name)}</b></div>` +
+            (goals(m)
+              .map((g) => card(g, false))
+              .join("") || '<p class="muted">아직 등록한 목표가 없어요.</p>'),
+        )
+        .join("") ||
+        '<p class="muted">초대 링크를 보내고 서로의 목표를 응원해 보세요.</p>')
+    : `<div class="row"><h2>${demo ? "예시 목표" : "전체 목표"} <em>${gs.length}</em></h2><button class="push green" data-a="add">＋ 목표 추가</button></div>` +
+      (gs.map((g) => card(g, true)).join("") ||
+        '<p class="muted">올해 이루고 싶은 목표를 추가해 보세요.</p>');
+  $("#foot").innerHTML =
+    `<button class="primary" data-a="${friends ? "invite" : !me ? "start" : gs.length ? "choose" : "add"}">${friends ? "친구 초대하기" : !me ? (invite ? "그룹 참여하기" : "내 목표로 시작하기") : gs.length ? "＋ 실적 기록하기" : "＋ 첫 목표 추가하기"}</button>`;
+}
+function card(g, own) {
+  const c = colors[g.icon],
+    p = rate(g);
+  return `<article class="card"><div class="row"><span class="tile" style="background:${c}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${own ? `<button class="log" data-a="log" data-id="${g.id}">＋ 기록</button>` : ""}</div><div class="bar"><div style="width:${p}%;background:${c}"></div></div><div class="row"><b>${fmt(total(g))}${esc(g.unit)}</b><small>/ ${fmt(g.target)}${esc(g.unit)}</small><span class="push pct" style="color:${c}">${p}%</span></div></article>`;
+}
+
+async function rpc(op, p) {
+  const { data, error } = await client.rpc("moyeo_api", { op, p });
+  if (error) throw error;
+  return data;
+}
+async function api(action, data = {}) {
+  const n = ++seq;
+  const d = await rpc(action, { key, ...data });
+  if (n !== seq) return;
+  if (!me && d.members.length) {
+    const years = d.members.flatMap((m) => m.goals.map((g) => g.year));
+    if (!years.includes(next) && years.includes(next - 1)) {
+      year = next - 1;
+      $("#year").value = year;
+    }
+  }
+  members = d.members;
+  rooms = d.rooms || [];
+  key = d.key;
+  if (key) localStorage.setItem("moyeo:" + user.id, key);
+  draw();
+}
+function modal(title, body, submit, callback) {
+  document.body.append($("#toast"));
+  sheet.innerHTML = `<div class="row"><h2>${esc(title)}</h2><button class="push" aria-label="닫기" data-a="close" style="font-size:24px">×</button></div><form>${body}${submit ? `<button class="primary">${submit}</button>` : ""}</form>`;
+  sheet.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const d = Object.fromEntries(new FormData(e.target));
+    if (Object.values(d).some((v) => !v.trim()))
+      return toast("빈칸을 채워 주세요.");
+    busy = true;
+    try {
+      await callback(d);
+    } catch {
+      toast("저장하지 못했어요. 입력값과 연결을 확인해 주세요.");
+    } finally {
+      busy = false;
+    }
+  };
+  sheet.showModal();
+}
+const field = (label, k, v = "", attr = "") =>
+  `<label>${label}<input name="${k}" required value="${esc(v)}" ${attr}></label>`;
+const num =
+  'type="number" min="0.000001" max="1000000000" step="0.000001" inputmode="decimal"';
+function join(after) {
+  modal(
+    me && !invite
+      ? "내 프로필"
+      : invite
+        ? "친구들과 함께하기"
+        : "나의 목표 시작하기",
+    field(
+      "닉네임",
+      "name",
+      me?.name || "",
+      'maxlength="12" placeholder="예: 민지"',
+    ) +
+      '<p class="muted">그룹 멤버에게 닉네임, 목표, 실적이 공개돼요. 같은 구글 계정으로 다른 기기에서도 이용할 수 있어요.</p>',
+    me && !invite ? "저장하기" : invite ? "참여하기" : "시작하기",
+    async (d) => {
+      if (invite) d.invite = invite;
+      try {
+        await api("join", d);
+      } catch (e) {
+        if (invite) return toast("초대가 만료됐거나 연결할 수 없어요.");
+        throw e;
+      }
+      clearInvite();
+      sheet.close();
+      if (after) act(after);
+    },
+  );
+}
+async function act(a, id, rid) {
+  const g = members.flatMap((m) => m.goals).find((g) => g.id === id),
+    own = goals(me).includes(g);
+  if (a === "close") {
+    clearInvite();
+    draw();
+    return sheet.close();
+  }
+  if (["friends", "mine"].includes(a)) {
+    friends = a === "friends";
+    return draw();
+  }
+  if (!user) return login();
+  if (a === "profile") {
+    return modal(
+      "내 계정",
+      `<p>${esc(user.email || "")}</p>
+ ${me ? '<button type="button" data-a="name" class="soft">닉네임 수정</button>' : ""}
+ <h3>내 그룹</h3>${rooms.map((r) => `<p><button type="button" data-a="switch" data-id="${r.id}">${key === r.id ? "✓ " : ""}${esc(r.name)}님의 그룹 · ${r.count}명</button></p>`).join("")}
+ <button type="button" class="danger" data-a="logout">로그아웃</button>`,
+    );
+  }
+  if (a === "logout") {
+    clearInvite();
+    const { error } = await client.auth.signOut({ scope: "local" });
+    if (error) throw error;
+    return location.replace(base);
+  }
+  if (a === "switch") {
+    clearInvite();
+    await api("read", { key: id });
+    sheet.close();
+    return;
+  }
+  if (a === "name") {
+    clearInvite();
+    return join();
+  }
+
+  if (!me && !(a === "detail" && g))
+    return join(a === "invite" ? "invite" : "add");
+  if (a === "invite") {
+    const link = await rpc("invite", { key });
+    const url = base + "#invite=" + link.invite;
+    modal(
+      "친구 초대",
+      `<p>이 링크로 들어온 친구들과 목표와 기록을 공유해요. 신뢰하는 친구에게만 보내 주세요.</p><input readonly value="${esc(url)}"><p>만료일：${new Date(link.expires).toLocaleString("ko-KR")}</p>`,
+      navigator.share ? "링크 공유하기" : "링크 복사하기",
+      async () => {
+        if (navigator.share)
+          return navigator.share({ title: "모여", url }).catch(() => {});
+        sheet.querySelector("input").select();
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch {
+          if (!document.execCommand("copy"))
+            return toast("선택된 링크를 복사해 주세요.");
+        }
+        sheet.close();
+        toast("링크를 복사했어요.");
+      },
+    );
+    return;
+  }
+  if (a === "add" || a === "edit") {
+    modal(
+      a === "add" ? "새 목표 추가" : "목표 수정",
+      field(
+        "목표 이름",
+        "title",
+        g?.title,
+        'maxlength="36" placeholder="예: 매일 책 읽기"',
+      ) +
+        `<label>분야<select name="icon">${icons.map((v, i) => `<option value="${i}" ${g?.icon === i ? "selected" : ""}>${v} ${["달리기", "독서", "저축", "운동", "여행", "기타"][i]}</option>`).join("")}</select></label>` +
+        field(year + "년 목표량", "target", g?.target, num) +
+        field(
+          "단위",
+          "unit",
+          g?.unit,
+          'maxlength="8" placeholder="예: km, 권, 만원"',
+        ) +
+        (g ? "<p>단위를 바꾸면 기존 기록에도 같은 단위가 표시됩니다.</p>" : ""),
+      "저장하기",
+      async (d) => {
+        await api("goal", {
+          ...d,
+          gid: id,
+          year,
+          icon: +d.icon,
+          target: +d.target,
+        });
+        sheet.close();
+      },
+    );
+    return;
+  }
+  if (a === "choose")
+    return modal(
+      "어떤 목표를 기록할까요?",
+      goals(me)
+        .map(
+          (x) =>
+            `<p><button type="button" data-a="log" data-id="${x.id}">${icons[x.icon]} ${esc(x.title)}</button></p>`,
+        )
+        .join(""),
+    );
+  if (a === "log") {
+    const now = new Date(),
+      today = new Date(+now - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10);
+    return modal(
+      "실적 기록",
+      `<p>${icons[g.icon]} ${esc(g.title)}</p>` +
+        field("이번에 달성한 양 (" + esc(g.unit) + ")", "value", "", num) +
+        field(
+          "기록 날짜",
+          "date",
+          year === now.getFullYear() ? today : year + "-01-01",
+          `type="date" min="${year}-01-01" max="${year}-12-31"`,
+        ),
+      "기록하기",
+      async (d) => {
+        await api("log", { gid: id, value: +d.value, date: d.date });
+        sheet.close();
+        toast("실적을 기록했어요.");
+      },
+    );
+  }
+  if (a === "detail")
+    return modal(
+      g.title,
+      `<p>${fmt(total(g))} / ${fmt(g.target)}${esc(g.unit)} · ${rate(g)}%</p>` +
+        (own
+          ? `<button type="button" class="soft" data-a="edit" data-id="${id}">목표 수정</button> <button type="button" class="soft" data-a="delete" data-id="${id}">목표 삭제</button>`
+          : "") +
+        "<h3>기록 내역</h3>" +
+        ([...g.records]
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .map(
+            (r) =>
+              `<div class="row record"><small>${r.date}</small><b class="push">${fmt(r.value)}${esc(g.unit)}</b>${own ? `<button type="button" data-a="undo" data-id="${id}" data-rid="${r.id}">삭제</button>` : ""}</div>`,
+          )
+          .join("") || "아직 기록이 없어요."),
+    );
+  if (
+    own &&
+    ["delete", "undo"].includes(a) &&
+    confirm(
+      a === "delete"
+        ? "목표와 모든 기록을 삭제할까요?"
+        : "이 기록을 삭제할까요?",
+    )
+  ) {
+    await api(a, { gid: id, rid });
+    sheet.close();
+  }
+}
+document.onclick = (e) => {
+  const b = e.target.closest("[data-a]");
+  if (b) {
+    e.preventDefault();
+    const { a, id, rid } = b.dataset;
+    act(a, id, rid).catch(() =>
+      toast("처리하지 못했어요. 다시 시도해 주세요."),
+    );
+  }
+};
+window.onhashchange = () => location.reload();
+
+sheet.oncancel = clearInvite;
+draw();
+boot().catch(() =>
+  modal(
+    "연결을 확인해 주세요",
+    "<p>로그인 또는 그룹 정보를 불러오지 못했어요.</p>",
+    "다시 시도",
+    () => location.reload(),
+  ),
+);
+setInterval(() => {
+  if (key && me && !busy && !sheet.open && !document.hidden)
+    api("read").catch(() => toast("연결을 확인해 주세요."));
+}, 10000);
