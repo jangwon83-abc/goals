@@ -21,6 +21,20 @@ function clearInvite() {
   invite = null;
   sessionStorage.removeItem(pending);
 }
+const sessionName = "moyeo-v2:" + location.pathname;
+let session = localStorage.getItem(sessionName);
+function forget() {
+  localStorage.removeItem(sessionName);
+  session = null;
+  user = null;
+  key = null;
+  members = [];
+  me = null;
+  rooms = [];
+  friends = false;
+  seq++;
+  draw();
+}
 async function boot() {
   if (invite) {
     if (!/^[0-9a-f-]{36}$/i.test(invite)) clearInvite();
@@ -28,53 +42,111 @@ async function boot() {
     if (location.hash.startsWith("#invite="))
       history.replaceState(null, "", base);
   }
-  if (!window.MOYEO?.url || !MOYEO.publishableKey) return;
+  if (!window.MOYEO?.url || !MOYEO.publishableKey) throw Error();
   client = window.supabase.createClient(MOYEO.url, MOYEO.publishableKey, {
     auth: {
-      flowType: "pkce",
-      storageKey: "moyeo-" + new URL(MOYEO.url).hostname,
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
     },
   });
-  const { data, error } = await client.auth.getSession();
-  if (error) throw error;
-  user = data.session?.user;
-  client.auth.onAuthStateChange((event, session) => {
-    if (event === "SIGNED_OUT" || (session && session.user.id !== user?.id))
-      location.replace(base);
-  });
-  if (!user) {
-    if (invite) login();
-    return;
-  }
-  key = localStorage.getItem("moyeo:" + user.id);
-  try {
-    await api("read");
-  } catch (e) {
-    if (!key) throw e;
-    key = null;
-    await api("read");
-  }
-  if (invite || !me) join();
+  if (!session) return login(invite ? "register" : "login");
+  await resume();
 }
-function login() {
-  if (!client)
-    return modal(
-      "배포 설정이 필요해요",
-      "<p>현재 예시 화면입니다. Supabase 연결 후 구글 로그인과 기록 저장을 사용할 수 있어요.</p>",
-    );
+async function resume() {
+  await api("read");
+  if (invite) join();
+}
+function codePanel(code) {
   modal(
-    "모여 시작하기",
-    "<p>구글 계정으로 로그인하면 휴대폰을 바꿔도 기록을 이어갈 수 있어요.</p>",
-    "Google로 계속하기",
-    async () => {
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: base },
-      });
-      if (error) throw error;
+    "복구 코드를 보관하세요",
+    `<p>비밀번호를 잊었을 때 필요합니다. 비밀번호 관리자에 저장하고 다른 사람에게 보내지 마세요.</p><input readonly aria-label="복구 코드" value="${esc(code)}"><button type="button" class="soft" data-a="copycode">코드 복사</button><p>이 창을 닫으면 다시 볼 수 없어요. 내 계정에서 새 코드를 발급할 수 있습니다.</p>`,
+    "보관했어요",
+    () => {
+      sheet.close();
+      sheet.innerHTML = "";
     },
   );
 }
+function login(mode = "login") {
+  const reg = mode === "register",
+    reset = mode === "reset";
+  if (reg && !invite) return toast("친구에게 받은 초대 링크를 열어 주세요.");
+  const link = (a, v) =>
+    `<button type="button" data-a="${a}" class="green">${v}</button>`;
+  modal(
+    reg ? "초대받은 그룹에 가입" : reset ? "비밀번호 재설정" : "모여 로그인",
+    `<p class="muted">${reg ? "로그인 이름은 처음에 친구들에게도 표시돼요." : reset ? "가입할 때 받은 복구 코드를 입력하세요." : "개인 기기에서만 로그인하세요. 로그인이 자동으로 유지됩니다."}</p>` +
+      field(
+        "이름 또는 닉네임",
+        "login",
+        "",
+        'autocomplete="username" maxlength="12" placeholder="한글, 영문, 숫자, 밑줄"',
+      ) +
+      (reset
+        ? field(
+            "복구 코드",
+            "recovery",
+            "",
+            'autocomplete="off" maxlength="40"',
+          )
+        : "") +
+      field(
+        reset ? "새 비밀번호" : "비밀번호",
+        "password",
+        "",
+        'type="password" minlength="8" maxlength="72" placeholder="8자 이상" autocomplete="' +
+          (reg || reset ? "new" : "current") +
+          '-password"',
+      ) +
+      (reg || reset
+        ? field(
+            "비밀번호 확인",
+            "again",
+            "",
+            'type="password" autocomplete="new-password"',
+          )
+        : "") +
+      `<div class="row" style="justify-content:space-between;flex-wrap:wrap">${reg || reset ? link("login", "로그인으로 돌아가기") : (invite ? link("register", "초대 가입") : "<small>가입은 초대 링크로 가능해요.</small>") + link("reset", "비밀번호 찾기")}</div>`,
+    reg ? "가입하고 시작하기" : reset ? "비밀번호 바꾸기" : "로그인",
+    async (d) => {
+      d.login = d.login.trim().normalize("NFC");
+      if (!/^[가-힣A-Za-z0-9_]{1,12}$/.test(d.login))
+        return toast("이름은 한글·영문·숫자·밑줄로 입력하세요.");
+      if (
+        new TextEncoder().encode(d.password).length > 72 ||
+        [...d.password].length < 8
+      )
+        return toast("비밀번호는 8자 이상, 72바이트 이하로 입력하세요.");
+      if (d.again !== undefined && d.again !== d.password)
+        return toast("비밀번호가 서로 달라요.");
+      delete d.again;
+      if (reg) d.invite = invite;
+      if (reset) d.recovery = d.recovery.trim().toLowerCase();
+      const data = await rpc(mode, d);
+      if (data.failure)
+        return toast(
+          {
+            duplicate: "이미 사용 중인 이름입니다.",
+            invite: "초대가 만료됐어요. 새 링크를 요청하세요.",
+            limit: "잠시 후 다시 시도하세요. 최대 10분 소요됩니다.",
+          }[data.failure] || "이름 또는 인증 정보를 확인하세요.",
+        );
+      session = data.session;
+      localStorage.setItem(sessionName, session);
+      if (reg) clearInvite();
+      sheet.close();
+      sheet.innerHTML = "";
+      if (data.recovery) {
+        codePanel(data.recovery);
+        await api("read");
+      } else await resume();
+    },
+  );
+}
+window.addEventListener("storage", (e) => {
+  if (e.key === sessionName || e.key === null) location.reload();
+});
 
 const icons = ["🏃", "📚", "💰", "🏋️", "✈️", "🎯"],
   colors = ["#00b47c", "#8970ec", "#ffa531", "#5196eb", "#ef788c", "#18afbc"];
@@ -149,7 +221,7 @@ function draw() {
       (gs.map((g) => card(g, true)).join("") ||
         '<p class="muted">올해 이루고 싶은 목표를 추가해 보세요.</p>');
   $("#foot").innerHTML =
-    `<button class="primary" data-a="${friends ? "invite" : !me ? "start" : gs.length ? "choose" : "add"}">${friends ? "친구 초대하기" : !me ? (invite ? "그룹 참여하기" : "내 목표로 시작하기") : gs.length ? "＋ 실적 기록하기" : "＋ 첫 목표 추가하기"}</button>`;
+    `<button class="primary" data-a="${friends ? "invite" : !me ? "start" : gs.length ? "choose" : "add"}">${friends ? "친구 초대하기" : !me ? (invite ? "그룹 참여하기" : "이름으로 로그인") : gs.length ? "＋ 실적 기록하기" : "＋ 첫 목표 추가하기"}</button>`;
 }
 function card(g, own) {
   const c = colors[g.icon],
@@ -158,8 +230,16 @@ function card(g, own) {
 }
 
 async function rpc(op, p) {
-  const { data, error } = await client.rpc("moyeo_api", { op, p });
+  const { data, error } = await client.rpc("moyeo_v2", {
+    op,
+    p: { ...p, session },
+  });
   if (error) throw error;
+  if (data.failure === "expired") {
+    forget();
+    login();
+    throw Error("expired");
+  }
   return data;
 }
 async function api(action, data = {}) {
@@ -173,10 +253,11 @@ async function api(action, data = {}) {
       $("#year").value = year;
     }
   }
+  user = { id: d.id, login: d.login };
   members = d.members;
   rooms = d.rooms || [];
   key = d.key;
-  if (key) localStorage.setItem("moyeo:" + user.id, key);
+
   draw();
 }
 function modal(title, body, submit, callback) {
@@ -216,7 +297,7 @@ function join(after) {
       me?.name || "",
       'maxlength="12" placeholder="예: 민지"',
     ) +
-      '<p class="muted">그룹 멤버에게 닉네임, 목표, 실적이 공개돼요. 같은 구글 계정으로 다른 기기에서도 이용할 수 있어요.</p>',
+      '<p class="muted">그룹 멤버에게 닉네임, 목표, 실적이 공개돼요. 닉네임을 변경해도 로그인 이름은 그대로예요.</p>',
     me && !invite ? "저장하기" : invite ? "참여하기" : "시작하기",
     async (d) => {
       if (invite) d.invite = invite;
@@ -236,7 +317,7 @@ async function act(a, id, rid) {
   const g = members.flatMap((m) => m.goals).find((g) => g.id === id),
     own = goals(me).includes(g);
   if (a === "close") {
-    clearInvite();
+    if (user) clearInvite();
     draw();
     return sheet.close();
   }
@@ -244,21 +325,36 @@ async function act(a, id, rid) {
     friends = a === "friends";
     return draw();
   }
-  if (!user) return login();
+  if (a === "copycode") {
+    const input = sheet.querySelector("input");
+    input.select();
+    await navigator.clipboard.writeText(input.value);
+    return toast("복사했어요.");
+  }
+  if (["login", "register", "reset"].includes(a)) return login(a);
+  if (!user) return login(invite ? "register" : "login");
+  if (a === "renew") {
+    if (confirm("기존 복구 코드를 무효화하고 새로 발급할까요?"))
+      codePanel((await rpc("renew_code", {})).recovery);
+    return;
+  }
   if (a === "profile") {
     return modal(
       "내 계정",
-      `<p>${esc(user.email || "")}</p>
+      `<p>${esc(user.login)}</p>
  ${me ? '<button type="button" data-a="name" class="soft">닉네임 수정</button>' : ""}
- <h3>내 그룹</h3>${rooms.map((r) => `<p><button type="button" data-a="switch" data-id="${r.id}">${key === r.id ? "✓ " : ""}${esc(r.name)}님의 그룹 · ${r.count}명</button></p>`).join("")}
+ <button type="button" data-a="renew" class="soft">복구 코드 재발급</button><h3>내 그룹</h3>${rooms.map((r) => `<p><button type="button" data-a="switch" data-id="${r.id}">${key === r.id ? "✓ " : ""}${esc(r.name)}님의 그룹 · ${r.count}명</button></p>`).join("")}
  <button type="button" class="danger" data-a="logout">로그아웃</button>`,
     );
   }
   if (a === "logout") {
     clearInvite();
-    const { error } = await client.auth.signOut({ scope: "local" });
-    if (error) throw error;
-    return location.replace(base);
+    try {
+      await rpc("logout", {});
+    } finally {
+      forget();
+      location.replace(base);
+    }
   }
   if (a === "switch") {
     clearInvite();
@@ -402,7 +498,9 @@ document.onclick = (e) => {
 };
 window.onhashchange = () => location.reload();
 
-sheet.oncancel = clearInvite;
+sheet.onclose = () => {
+  if (!sheet.open) sheet.innerHTML = "";
+};
 draw();
 boot().catch(() =>
   modal(
