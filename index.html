@@ -616,6 +616,58 @@
         font-size: 16px;
       }
     }
+
+    .friendRow {
+      padding: 15px 0;
+      border-bottom: 1px solid #e8edef;
+    }
+    .friendLine {
+      display: grid;
+      grid-template-columns: fit-content(25%) minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      overflow-wrap: anywhere;
+    }
+    .friendLine b {
+      font-size: 15px;
+      line-height: 1.45;
+    }
+    .friendLine span {
+      font-size: 13px;
+      line-height: 1.65;
+      color: #566779;
+    }
+    .friendToggle {
+      background: #e7f9f1;
+      color: #00734c;
+      font-size: 12px;
+      border-radius: 12px;
+      padding: 0 10px;
+      min-height: 42px;
+      white-space: nowrap;
+      gap: 7px;
+    }
+    .friendToggle i {
+      width: 7px;
+      height: 7px;
+      border-right: 1.6px solid;
+      border-bottom: 1.6px solid;
+      transform: translateY(-2px) rotate(45deg);
+    }
+    .friendToggle[aria-expanded="true"] i {
+      transform: translateY(2px) rotate(225deg);
+    }
+    .friendGoals:not([hidden]) {
+      padding-bottom: 3px;
+    }
+    @media (max-width: 360px) {
+      .friendLine {
+        gap: 7px;
+      }
+      .friendToggle {
+        padding: 0 7px;
+      }
+    }
   </style>
   <main>
     <header>

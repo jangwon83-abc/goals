@@ -199,6 +199,7 @@ $("#year").innerHTML = Array.from(
   )
   .join("");
 $("#year").onchange = (e) => {
+  expandedFriends.clear();
   year = +e.target.value;
   draw();
 };
@@ -210,6 +211,16 @@ function toast(msg) {
   t.textContent = msg;
   clearTimeout(timer);
   timer = setTimeout(() => (t.hidden = true), 3000);
+}
+const expandedFriends = new Set();
+function friendRow(m, index) {
+  const items = goals(m);
+  const open = expandedFriends.has(index) && items.length > 0;
+  const titles = items.map((g) => esc(g.title)).join(" · ");
+  return `<section class="friendRow">
+ <div class="friendLine"><b>${esc(m.name)}</b><span>${titles || "등록한 목표가 없어요."}</span>
+ ${items.length ? `<button type="button" class="friendToggle" data-a="progress" data-id="${index}" aria-expanded="${open}" aria-controls="friend-${index}">Progress ${open ? "접기" : "확인"}<i aria-hidden="true"></i></button>` : ""}</div>
+ <div id="friend-${index}" class="friendGoals" ${open ? "" : "hidden"}>${open ? items.map((g) => card(g, false)).join("") : ""}</div></section>`;
 }
 function draw() {
   me = members.find((m) => m.me);
@@ -226,15 +237,7 @@ function draw() {
     .forEach((b, i) => b.classList.toggle("on", i === +friends));
   $("#list").innerHTML = friends
     ? `<div class="row"><h2>함께하는 친구 <em>${others.length}</em></h2><button class="push green" data-a="invite">＋ 친구 초대</button></div>` +
-      (others
-        .map(
-          (m) =>
-            `<div class="row member"><span class="avatar">${esc(m.name[0])}</span><b>${esc(m.name)}</b></div>` +
-            (goals(m)
-              .map((g) => card(g, false))
-              .join("") || '<p class="muted">아직 등록한 목표가 없어요.</p>'),
-        )
-        .join("") ||
+      (others.map(friendRow).join("") ||
         '<p class="muted">초대 링크를 보내고 서로의 목표를 응원해 보세요.</p>')
     : `<div class="row"><h2>${demo ? "예시 목표" : "전체 목표"} <em>${gs.length}</em></h2><span class="push"></span>${me && gs.length > 1 ? '<button class="orderBtn" data-a="order">↕ 순서 변경</button>' : ""}<button class="green" data-a="add">＋ 목표 추가</button></div>` +
       (gs.map((g) => card(g, true)).join("") ||
@@ -498,6 +501,7 @@ async function api(action, data = {}) {
   user = { id: d.id, login: d.login };
   members = d.members;
   rooms = d.rooms || [];
+  if (key !== d.key) expandedFriends.clear();
   key = d.key;
 
   draw();
@@ -657,6 +661,25 @@ function editOrder() {
 }
 
 async function act(a, id, rid) {
+  if (a === "progress" && friends) {
+    const index = Number(id),
+      m = members.filter((x) => !x.me)[index];
+    if (!m) return;
+    const panel = document.getElementById("friend-" + index);
+    const button = panel.previousElementSibling.querySelector("button");
+    const open = panel.hidden;
+    if (open) expandedFriends.add(index);
+    else expandedFriends.delete(index);
+    panel.innerHTML = open
+      ? goals(m)
+          .map((g) => card(g, false))
+          .join("")
+      : "";
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    button.firstChild.nodeValue = open ? "Progress 접기" : "Progress 확인";
+    return;
+  }
   if (a === "order" && me) return editOrder();
   const g = members.flatMap((m) => m.goals).find((g) => g.id === id),
     own = goals(me).includes(g);
@@ -666,6 +689,7 @@ async function act(a, id, rid) {
     return sheet.close();
   }
   if (["friends", "mine"].includes(a)) {
+    if (!friends || a === "mine") expandedFriends.clear();
     friends = a === "friends";
     return draw();
   }
