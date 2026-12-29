@@ -148,8 +148,17 @@ window.addEventListener("storage", (e) => {
   if (e.key === sessionName || e.key === null) location.reload();
 });
 
-const icons = ["🏃", "📚", "💰", "🏋️", "✈️", "🎯"],
-  colors = ["#00b47c", "#8970ec", "#ffa531", "#5196eb", "#ef788c", "#18afbc"];
+const icons = ["🏃", "📚", "💰", "🏋️", "✈️", "🎯", "💬", "📜"],
+  colors = [
+    "#00b47c",
+    "#8970ec",
+    "#ffa531",
+    "#5196eb",
+    "#ef788c",
+    "#18afbc",
+    "#4275d4",
+    "#b37822",
+  ];
 const esc = (s) =>
   String(s)
     .replaceAll("&", "&amp;")
@@ -223,10 +232,16 @@ function draw() {
   $("#foot").innerHTML =
     `<button class="primary" data-a="${friends ? "invite" : !me ? "start" : gs.length ? "choose" : "add"}">${friends ? "친구 초대하기" : !me ? (invite ? "그룹 참여하기" : "이름으로 로그인") : gs.length ? "＋ 실적 기록하기" : "＋ 첫 목표 추가하기"}</button>`;
 }
+function localDate() {
+  const d = new Date();
+  return new Date(+d - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
 function card(g, own) {
   const c = colors[g.icon],
     p = rate(g);
-  return `<article class="card"><div class="row"><span class="tile" style="background:${c}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${own ? `<button class="log" data-a="log" data-id="${g.id}">＋ 기록</button>` : ""}</div><div class="bar"><div style="width:${p}%;background:${c}"></div></div><div class="row"><b>${fmt(total(g))}${esc(g.unit)}</b><small>/ ${fmt(g.target)}${esc(g.unit)}</small><span class="push pct" style="color:${c}">${p}%</span></div></article>`;
+  return `<article class="card" data-a="detail" data-id="${g.id}"><div class="row"><span class="tile" style="background:${c}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${own ? `<button class="log" data-a="log" data-id="${g.id}">＋ 기록</button>` : ""}</div><div class="bar"><div style="width:${p}%;background:${c}"></div></div><div class="row"><b>${fmt(total(g))}${esc(g.unit)}</b><small>/ ${fmt(g.target)}${esc(g.unit)}</small><span class="push pct" style="color:${c}">${p}%</span></div></article>`;
 }
 
 async function rpc(op, p) {
@@ -267,7 +282,11 @@ function modal(title, body, submit, callback) {
     e.preventDefault();
     if (busy) return;
     const d = Object.fromEntries(new FormData(e.target));
-    if (Object.values(d).some((v) => !v.trim()))
+    if (
+      Array.from(e.target.elements).some(
+        (el) => el.required && !el.value.trim(),
+      )
+    )
       return toast("빈칸을 채워 주세요.");
     busy = true;
     try {
@@ -401,7 +420,7 @@ async function act(a, id, rid) {
         g?.title,
         'maxlength="36" placeholder="예: 매일 책 읽기"',
       ) +
-        `<label>분야<select name="icon">${icons.map((v, i) => `<option value="${i}" ${g?.icon === i ? "selected" : ""}>${v} ${["달리기", "독서", "저축", "운동", "여행", "기타"][i]}</option>`).join("")}</select></label>` +
+        `<label>분야<select name="icon">${icons.map((v, i) => `<option value="${i}" ${g?.icon === i ? "selected" : ""}>${v} ${["달리기", "독서", "저축", "운동", "여행", "기타", "어학", "자격증"][i]}</option>`).join("")}</select></label>` +
         field(year + "년 목표량", "target", g?.target, num) +
         field(
           "단위",
@@ -434,28 +453,51 @@ async function act(a, id, rid) {
         )
         .join(""),
     );
+  if (a === "today") {
+    const date = sheet.querySelector("[name=date]");
+    date.value = localDate();
+    date.dispatchEvent(new Event("input"));
+    return;
+  }
   if (a === "log") {
-    const now = new Date(),
-      today = new Date(+now - now.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 10);
-    return modal(
+    const today = localDate();
+    modal(
       "실적 기록",
-      `<p>${icons[g.icon]} ${esc(g.title)}</p>` +
+      `<div class="log-form"><h3>${icons[g.icon]} ${esc(g.title)}</h3>` +
         field("이번에 달성한 양 (" + esc(g.unit) + ")", "value", "", num) +
-        field(
-          "기록 날짜",
-          "date",
-          year === now.getFullYear() ? today : year + "-01-01",
-          `type="date" min="${year}-01-01" max="${year}-12-31"`,
-        ),
+        `<label for="logDate">기록 날짜</label>
+      <div class="row"><input id="logDate" type="date" name="date" required min="${g.year}-01-01" max="${g.year}-12-31" value="${today.startsWith(g.year + "-") ? today : g.year + "-01-01"}"><button class="soft" type="button" data-a="today">오늘</button></div>
+      <small id="yearNotice" hidden>${g.year}년 목표예요. 해당 연도의 날짜만 저장할 수 있어요.</small>
+      <div class="times"><label>시작 시각 <small>선택</small><input type="time" name="start"></label>
+      <label>종료 시각 <small>선택</small><input type="time" name="end"></label></div>
+      <label>기록 내용 <small>선택</small><textarea name="note" rows="3" maxlength="500" placeholder="책 제목, 공부한 내용, 운동 종류 등을 남겨 보세요."></textarea></label>
+      <div class="desc"><small>시간과 메모는 그룹 친구들에게 보여요.</small><small id="chars">0/500</small></div></div>`,
       "기록하기",
       async (d) => {
-        await api("log", { gid: id, value: +d.value, date: d.date });
+        if (d.end && (!d.start || d.start >= d.end))
+          return toast("시작 시각보다 늦은 종료 시각을 선택하세요.");
+        await api("log", {
+          gid: id,
+          value: +d.value,
+          date: d.date,
+          start: d.start,
+          end: d.end,
+          note: d.note.trim(),
+        });
         sheet.close();
         toast("실적을 기록했어요.");
       },
     );
+    const date = $("#logDate"),
+      memo = sheet.querySelector("textarea");
+    date.oninput = () => {
+      $("#yearNotice").hidden =
+        !date.value || date.value.startsWith(g.year + "-");
+    };
+    memo.oninput = () => {
+      $("#chars").textContent = memo.value.length + "/500";
+    };
+    return;
   }
   if (a === "detail")
     return modal(
@@ -469,7 +511,7 @@ async function act(a, id, rid) {
           .sort((a, b) => b.date.localeCompare(a.date))
           .map(
             (r) =>
-              `<div class="row record"><small>${r.date}</small><b class="push">${fmt(r.value)}${esc(g.unit)}</b>${own ? `<button type="button" data-a="undo" data-id="${id}" data-rid="${r.id}">삭제</button>` : ""}</div>`,
+              `<div class="entry"><div class="row record"><small>${esc(r.date)}${r.start ? " · " + esc(r.start) : ""}${r.end ? "–" + esc(r.end) : ""}</small><b class="push">${fmt(r.value)}${esc(g.unit)}</b>${own ? `<button type="button" data-a="undo" data-id="${id}" data-rid="${r.id}">삭제</button>` : ""}</div>${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}</div>`,
           )
           .join("") || "아직 기록이 없어요."),
     );

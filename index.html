@@ -309,6 +309,89 @@
     .card small {
       overflow-wrap: anywhere;
     }
+
+    .card {
+      cursor: pointer;
+    }
+    .log-form label {
+      margin: 12px 0 5px;
+    }
+    .log-form input,
+    .log-form textarea {
+      box-sizing: border-box;
+      min-width: 0;
+      min-height: 44px;
+      padding: 10px;
+      width: 100%;
+      font: inherit;
+      font-size: 16px;
+      background: #fafbfd;
+      border: 1px solid #dfe4e8;
+      border-radius: 12px;
+      color: inherit;
+    }
+    .log-form textarea {
+      resize: vertical;
+      margin-top: 7px;
+      display: block;
+      line-height: 1.4;
+    }
+    .log-form .times {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .times label {
+      min-width: 0;
+    }
+    .log-form .soft {
+      margin-top: 6px;
+      flex: none;
+      min-height: 44px;
+      padding: 8px 17px;
+    }
+    .log-form .row input {
+      flex: 1;
+    }
+    .log-form small {
+      font-weight: 400;
+    }
+    .log-form .desc {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 8px 0;
+    }
+    .log-form h3 {
+      font-size: 16px;
+      overflow-wrap: anywhere;
+      margin: 14px 0;
+    }
+    .entry {
+      border-top: 1px solid #edf0f3;
+      padding: 10px 0;
+    }
+    .entry .record {
+      margin: 0;
+      flex-wrap: wrap;
+    }
+    .entry .record button {
+      color: #868f9c;
+      font-size: 13px;
+    }
+    .note {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #f4f7f8;
+      padding: 10px 12px;
+      border-radius: 12px;
+      margin: 6px 0;
+      font-size: 14px;
+    }
+    #sheet #toast {
+      position: sticky;
+      bottom: 0;
+    }
   </style>
   <main>
     <header>
