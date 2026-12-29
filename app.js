@@ -166,7 +166,15 @@ const esc = (s) =>
     .replaceAll('"', "&quot;");
 const fmt = (n) => n.toLocaleString("ko-KR", { maximumFractionDigits: 6 }),
   total = (g) => g.records.reduce((a, r) => a + r.value, 0),
-  rate = (g) => Math.min(100, Math.floor((total(g) * 100) / g.target + 1e-9));
+  rate = (g) =>
+    once(g)
+      ? g.completed
+        ? 100
+        : 0
+      : Math.min(100, Math.floor((total(g) * 100) / g.target + 1e-9));
+function once(g) {
+  return g?.cadence === "once";
+}
 const goals = (m) => m?.goals.filter((g) => g.year === year) || [];
 const sample = [
   ["러닝 500km 달리기", 500, "km", 210],
@@ -210,7 +218,9 @@ function draw() {
     others = members.filter((m) => !m.me);
   $("#profile").textContent = Array.from(me?.name || "")[0] || "나";
   $("#hero").innerHTML =
-    `<span>${year}년 나의 달성률</span><b>${Math.round(gs.reduce((a, g) => a + rate(g), 0) / (gs.length || 1))}%</b><small>목표 ${gs.length}개 &nbsp;·&nbsp; ${gs.filter((g) => rate(g) === 100).length}개 달성</small>`;
+    gs.length && gs.every(once)
+      ? `<span>${year}년 나의 목표</span><b>${gs.filter((g) => g.completed).length}개 달성</b><small>전체 목표 ${gs.length}개</small>`
+      : `<span>${year}년 나의 달성률</span><b>${Math.round(gs.reduce((a, g) => a + rate(g), 0) / (gs.length || 1))}%</b><small>목표 ${gs.length}개 &nbsp;·&nbsp; ${gs.filter((g) => rate(g) === 100).length}개 달성</small>`;
   document
     .querySelectorAll("nav button")
     .forEach((b, i) => b.classList.toggle("on", i === +friends));
@@ -229,8 +239,9 @@ function draw() {
     : `<div class="row"><h2>${demo ? "예시 목표" : "전체 목표"} <em>${gs.length}</em></h2><button class="push green" data-a="add">＋ 목표 추가</button></div>` +
       (gs.map((g) => card(g, true)).join("") ||
         '<p class="muted">올해 이루고 싶은 목표를 추가해 보세요.</p>');
+  const trackable = gs.some((x) => !once(x));
   $("#foot").innerHTML =
-    `<button class="primary" data-a="${friends ? "invite" : !me ? "start" : gs.length ? "choose" : "add"}">${friends ? "친구 초대하기" : !me ? (invite ? "그룹 참여하기" : "이름으로 로그인") : gs.length ? "＋ 실적 기록하기" : "＋ 첫 목표 추가하기"}</button>`;
+    `<button class="primary" data-a="${friends ? "invite" : !me ? "start" : trackable ? "choose" : "add"}">${friends ? "친구 초대하기" : !me ? (invite ? "그룹 참여하기" : "이름으로 로그인") : trackable ? "＋ 실적 기록하기" : gs.length ? "＋ 목표 추가" : "＋ 첫 목표 추가하기"}</button>`;
 }
 function localDate() {
   const d = new Date();
@@ -296,17 +307,19 @@ function targetFields(g) {
   const mode = g?.cadence || "year";
   return (
     `<div class="goalMode" role="radiogroup" aria-label="목표 기준">${Object.entries(
-      { year: "연간 총량", week: "매주", month: "매월" },
+      { year: "연간 총량", week: "매주", month: "매월", once: "달성" },
     )
       .map(
         ([v, label]) =>
           `<label><input type="radio" name="cadence" value="${v}" ${v === mode ? "checked" : ""}><span>${label}</span></label>`,
       )
-      .join("")}</div>` +
+      .join(
+        "",
+      )}</div><div id="onceHelp" class="basis" hidden>목표를 이루면 달성하기를 한 번 눌러 주세요. 횟수는 기록하지 않아요.</div><div id="quantityFields">` +
     field(
       '<span id="targetLabel">목표량</span>',
       "target",
-      g ? Number(portion(g, mode).toFixed(6)) : "",
+      g ? (once(g) ? g.target : Number(portion(g, mode).toFixed(6))) : "",
       num,
     ) +
     '<div id="preview" aria-live="polite"></div>'
@@ -317,6 +330,14 @@ function bindPreview() {
   const update = () => {
     const mode = form.elements.cadence.value;
     const input = form.elements.target;
+    const single = mode === "once";
+    $("#quantityFields").hidden = single;
+    $("#onceHelp").hidden = !single;
+    for (const el of [input, form.elements.unit]) {
+      el.disabled = single;
+      el.required = !single;
+    }
+    if (single) return;
     input.max = Math.floor((1e9 / cycles[mode]) * 1e6) / 1e6;
     $("#targetLabel").textContent = {
       year: year + "년 전체 목표량",
@@ -438,7 +459,13 @@ function showPeriod(g, own, mode, day) {
   };
 }
 
+function statusButton(g, own) {
+  if (!own) return g.completed ? "<em>✓ 달성</em>" : "<small>미달성</small>";
+  return `<button type="button" class="soft" data-a="complete" data-id="${g.id}" aria-pressed="${g.completed}">${g.completed ? "✓ 달성 완료" : "달성하기"}</button>`;
+}
 function card(g, own) {
+  if (once(g))
+    return `<article class="card row" data-a="detail" data-id="${g.id}"><span class="tile" style="background:${colors[g.icon]}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${statusButton(g, own)}</article>`;
   const c = colors[g.icon],
     p = rate(g);
   return `<article class="card" data-a="detail" data-id="${g.id}"><div class="row"><span class="tile" style="background:${c}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${own ? `<button class="log" data-a="log" data-id="${g.id}">＋ 기록</button>` : ""}</div><div class="bar"><div style="width:${p}%;background:${c}"></div></div><div class="row"><b>${fmt(total(g))}${esc(g.unit)}</b><small>/ ${fmt(g.target)}${esc(g.unit)}</small><span class="push pct" style="color:${c}">${p}%</span></div>${summary(g)}</article>`;
@@ -628,7 +655,10 @@ async function act(a, id, rid) {
           g?.unit,
           'maxlength="8" placeholder="예: km, 권, 만원"',
         ) +
-        (g ? "<p>단위를 바꾸면 기존 기록에도 같은 단위가 표시됩니다.</p>" : ""),
+        (g
+          ? "<p>단위를 바꾸면 기존 기록에도 같은 단위가 표시됩니다.</p>"
+          : "") +
+        "</div>",
       "저장하기",
       async (d) => {
         await api("goal", {
@@ -636,7 +666,7 @@ async function act(a, id, rid) {
           gid: id,
           year,
           icon: +d.icon,
-          target: annual(+d.target, d.cadence),
+          target: once(d) ? undefined : annual(+d.target, d.cadence),
         });
         sheet.close();
       },
@@ -648,6 +678,7 @@ async function act(a, id, rid) {
     return modal(
       "어떤 목표를 기록할까요?",
       goals(me)
+        .filter((x) => !once(x))
         .map(
           (x) =>
             `<p><button type="button" data-a="log" data-id="${x.id}">${icons[x.icon]} ${esc(x.title)}</button></p>`,
@@ -658,6 +689,24 @@ async function act(a, id, rid) {
     const date = sheet.querySelector("[name=date]");
     date.value = localDate();
     date.dispatchEvent(new Event("input"));
+    return;
+  }
+  if (a === "complete" && own && once(g)) {
+    if (
+      busy ||
+      !confirm(
+        g.completed ? "달성을 취소할까요?" : g.title + " 목표를 달성했나요?",
+      )
+    )
+      return;
+    busy = true;
+    try {
+      await api("complete", { gid: id, done: !g.completed });
+      sheet.close();
+      toast(g.completed ? "달성을 취소했어요." : "목표 달성을 축하해요!");
+    } finally {
+      busy = false;
+    }
     return;
   }
   if (a === "log") {
@@ -700,13 +749,15 @@ async function act(a, id, rid) {
   if (a === "detail") {
     modal(
       g.title,
-      `<p>연간 ${fmt(total(g))} / ${fmt(g.target)}${esc(g.unit)} · ${rate(g)}%</p><p class="basis">${basis(g)}</p>` +
+      (once(g)
+        ? `<p>${statusButton(g, own)}</p>`
+        : `<p>연간 ${fmt(total(g))} / ${fmt(g.target)}${esc(g.unit)} · ${rate(g)}%</p><p class="basis">${basis(g)}</p>`) +
         (own
           ? `<button type="button" class="soft" data-a="edit" data-id="${id}">목표 수정</button> <button type="button" class="soft" data-a="delete" data-id="${id}">목표 삭제</button>`
           : "") +
         '<section id="progress"></section>',
     );
-    showPeriod(g, own, "all", anchorFor(g));
+    if (!once(g)) showPeriod(g, own, "all", anchorFor(g));
     return;
   }
   if (
