@@ -336,14 +336,6 @@
       display: block;
       line-height: 1.4;
     }
-    .log-form .times {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-    .times label {
-      min-width: 0;
-    }
     .log-form .soft {
       margin-top: 6px;
       flex: none;
@@ -391,6 +383,84 @@
     #sheet #toast {
       position: sticky;
       bottom: 0;
+    }
+
+    .overview {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 13px;
+      padding-top: 12px;
+      border-top: 1px solid #eef1f4;
+      color: #677582;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .overview b {
+      color: #27384a;
+    }
+    .segments,
+    .range,
+    .bars {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .segments {
+      margin: 17px 0 5px;
+      padding: 4px;
+      border-radius: 13px;
+      background: #eff3f5;
+    }
+    .segments button {
+      flex: 1;
+      color: #687581;
+      border-radius: 10px;
+    }
+    .segments [aria-pressed="true"] {
+      background: white;
+      color: #00865f;
+      box-shadow: 0 1px 4px #1623121a;
+    }
+    .range button {
+      width: 40px;
+      font-size: 25px;
+    }
+    .range button:disabled {
+      opacity: 0.2;
+    }
+    .chart {
+      background: #f6faf9;
+      padding: 14px 10px;
+      border-radius: 15px;
+      overflow-wrap: anywhere;
+    }
+    .chart strong {
+      font-size: 21px;
+      margin-right: 5px;
+    }
+    .bars {
+      align-items: end;
+      margin-top: 18px;
+      gap: 2px;
+    }
+    .bars div {
+      flex: 1;
+      min-width: 0;
+      text-align: center;
+      line-height: 1.15;
+    }
+    .bars small {
+      font-size: 11px;
+      color: #465867;
+    }
+    .bars i {
+      display: block;
+      width: 60%;
+      max-width: 27px;
+      margin: 5px auto;
+      border-radius: 6px;
     }
   </style>
   <main>

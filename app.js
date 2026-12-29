@@ -238,10 +238,141 @@ function localDate() {
     .toISOString()
     .slice(0, 10);
 }
+function dayShift(iso, n) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function period(date, mode, offset = 0) {
+  if (mode === "week") {
+    const monday = dayShift(
+      date,
+      7 * offset - ((new Date(date + "T00:00:00Z").getUTCDay() + 6) % 7),
+    );
+    return [monday, dayShift(monday, 7)];
+  }
+  const first = new Date(date.slice(0, 7) + "-01T00:00:00Z");
+  first.setUTCMonth(first.getUTCMonth() + offset);
+  const start = first.toISOString().slice(0, 10);
+  first.setUTCMonth(first.getUTCMonth() + 1);
+  return [start, first.toISOString().slice(0, 10)];
+}
+function anchorFor(g) {
+  const today = localDate();
+  if (today.startsWith(g.year + "-")) return today;
+  return (
+    g.records
+      .map((r) => r.date)
+      .sort()
+      .pop() || g.year + "-01-01"
+  );
+}
+function amounts(g, [from, to]) {
+  const records = g.records.filter((r) => r.date >= from && r.date < to);
+  return { records, sum: total({ records }) };
+}
+function summary(g) {
+  if (!user) return "";
+  const day = anchorFor(g);
+  const unit = esc(g.unit);
+  const current = localDate() === day;
+  return `<div class="overview"><span>${current ? "이번 주" : "주간"} <b>${fmt(amounts(g, period(day, "week")).sum)}${unit}</b></span><span>${current ? "이번 달" : "월간"} <b>${fmt(amounts(g, period(day, "month")).sum)}${unit}</b></span><span class="push">${current ? "상세" : day.slice(5).replace("-", "/") + " 기준"} ›</span></div>`;
+}
+function showPeriod(g, own, mode, day) {
+  const panel = $("#progress");
+  const tabs = [
+    ["all", "전체"],
+    ["week", "주간"],
+    ["month", "월간"],
+  ];
+  const btn = (action, label, extra = "") =>
+    `<button type="button" data-period="${action}" ${extra}>${label}</button>`;
+  let html =
+    '<div class="segments">' +
+    tabs
+      .map(([v, label]) => btn(v, label, 'aria-pressed="' + (mode === v) + '"'))
+      .join("") +
+    "</div>";
+  let records = g.records;
+  if (mode !== "all") {
+    const [from, to] = period(day, mode);
+    const min = g.year + "-01-01",
+      max = g.year + 1 + "-01-01";
+    const left = from < min ? min : from,
+      right = to > max ? max : to;
+    const dateLabel = (d) => d.slice(5).replace("-", ".");
+    const month = mode === "month";
+    const label = month
+      ? from.slice(0, 4) + "년 " + Number(from.slice(5, 7)) + "월"
+      : g.year +
+        "년 " +
+        dateLabel(left) +
+        " – " +
+        dateLabel(dayShift(right, -1));
+    const now = amounts(g, [left, right]);
+    records = now.records;
+    const prev = amounts(g, period(day, mode, -1));
+    const change = now.sum - prev.sum,
+      unit = esc(g.unit);
+    const compare =
+      from <= min
+        ? "올해 첫 " + (month ? "달" : "주")
+        : (month ? "전월" : "전주") +
+          " 합계 대비 " +
+          (change > 0 ? "+" : "") +
+          fmt(change) +
+          unit;
+    html += `<div class="range">${btn("prev", "‹", 'aria-label="이전 기간" ' + (from <= min ? "disabled" : ""))}<b>${label}</b>${btn("next", "›", 'aria-label="다음 기간" ' + (to >= max ? "disabled" : ""))}</div>
+ <div class="chart"><strong>${fmt(now.sum)}${unit}</strong> <small>${compare}</small>`;
+    const buckets = [];
+    for (let start = left; start < right;) {
+      const next = month ? period(start, "week")[1] : dayShift(start, 1);
+      const end = next > right ? right : next;
+      const desc = month
+        ? Number(start.slice(-2)) +
+          (end === dayShift(start, 1)
+            ? ""
+            : "–" + Number(dayShift(end, -1).slice(-2))) +
+          "일"
+        : "일월화수목금토"[new Date(start + "T00:00:00Z").getUTCDay()];
+      buckets.push({ label: desc, value: amounts(g, [start, end]).sum });
+      start = end;
+    }
+    const peak = Math.max(...buckets.map((b) => b.value)) || 1;
+    html +=
+      '<div class="bars">' +
+      buckets
+        .map(
+          (b) =>
+            `<div><small>${fmt(b.value)}</small><i style="height:${Math.max(3, (b.value / peak) * 64)}px;background:${b.value ? colors[g.icon] : "#dae2e6"}"></i><small>${b.label}</small></div>`,
+        )
+        .join("") +
+      "</div></div>";
+  }
+  html += "<h3>기록 내역 · " + records.length + "건</h3>";
+  panel.innerHTML =
+    html +
+    ([...records]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map(
+        (r) =>
+          `<div class="entry"><div class="row record"><small>${esc(r.date)}</small><b class="push">${fmt(r.value)}${esc(g.unit)}</b>${own ? `<button type="button" data-a="undo" data-id="${g.id}" data-rid="${r.id}">삭제</button>` : ""}</div>${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}</div>`,
+      )
+      .join("") || '<p class="muted">이 기간에 기록이 없어요.</p>');
+  panel.onclick = (e) => {
+    const action = e.target.closest("[data-period]")?.dataset.period;
+    if (!action) return;
+    if (action === "next" || action === "prev") {
+      const [from, to] = period(day, mode);
+      showPeriod(g, own, mode, action === "next" ? to : dayShift(from, -1));
+    } else showPeriod(g, own, action, action === mode ? anchorFor(g) : day);
+  };
+}
+
 function card(g, own) {
   const c = colors[g.icon],
     p = rate(g);
-  return `<article class="card" data-a="detail" data-id="${g.id}"><div class="row"><span class="tile" style="background:${c}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${own ? `<button class="log" data-a="log" data-id="${g.id}">＋ 기록</button>` : ""}</div><div class="bar"><div style="width:${p}%;background:${c}"></div></div><div class="row"><b>${fmt(total(g))}${esc(g.unit)}</b><small>/ ${fmt(g.target)}${esc(g.unit)}</small><span class="push pct" style="color:${c}">${p}%</span></div></article>`;
+  return `<article class="card" data-a="detail" data-id="${g.id}"><div class="row"><span class="tile" style="background:${c}19">${icons[g.icon]}</span><button class="title" data-a="detail" data-id="${g.id}">${esc(g.title)}</button>${own ? `<button class="log" data-a="log" data-id="${g.id}">＋ 기록</button>` : ""}</div><div class="bar"><div style="width:${p}%;background:${c}"></div></div><div class="row"><b>${fmt(total(g))}${esc(g.unit)}</b><small>/ ${fmt(g.target)}${esc(g.unit)}</small><span class="push pct" style="color:${c}">${p}%</span></div>${summary(g)}</article>`;
 }
 
 async function rpc(op, p) {
@@ -464,24 +595,20 @@ async function act(a, id, rid) {
     modal(
       "실적 기록",
       `<div class="log-form"><h3>${icons[g.icon]} ${esc(g.title)}</h3>` +
-        field("이번에 달성한 양 (" + esc(g.unit) + ")", "value", "", num) +
+        field("이번에 달성한 양 (" + esc(g.unit) + ")", "value", "1", num) +
         `<label for="logDate">기록 날짜</label>
-      <div class="row"><input id="logDate" type="date" name="date" required min="${g.year}-01-01" max="${g.year}-12-31" value="${today.startsWith(g.year + "-") ? today : g.year + "-01-01"}"><button class="soft" type="button" data-a="today">오늘</button></div>
+      <div class="row"><input id="logDate" type="date" name="date" required min="${g.year}-01-01" max="${g.year}-12-31" value="${today}"><button class="soft" type="button" data-a="today">오늘</button></div>
       <small id="yearNotice" hidden>${g.year}년 목표예요. 해당 연도의 날짜만 저장할 수 있어요.</small>
-      <div class="times"><label>시작 시각 <small>선택</small><input type="time" name="start"></label>
-      <label>종료 시각 <small>선택</small><input type="time" name="end"></label></div>
+      
       <label>기록 내용 <small>선택</small><textarea name="note" rows="3" maxlength="500" placeholder="책 제목, 공부한 내용, 운동 종류 등을 남겨 보세요."></textarea></label>
-      <div class="desc"><small>시간과 메모는 그룹 친구들에게 보여요.</small><small id="chars">0/500</small></div></div>`,
+      <div class="desc"><small>메모는 그룹 친구들에게 보여요.</small><small id="chars">0/500</small></div></div>`,
       "기록하기",
       async (d) => {
-        if (d.end && (!d.start || d.start >= d.end))
-          return toast("시작 시각보다 늦은 종료 시각을 선택하세요.");
         await api("log", {
           gid: id,
           value: +d.value,
           date: d.date,
-          start: d.start,
-          end: d.end,
+
           note: d.note.trim(),
         });
         sheet.close();
@@ -494,27 +621,24 @@ async function act(a, id, rid) {
       $("#yearNotice").hidden =
         !date.value || date.value.startsWith(g.year + "-");
     };
+    date.oninput();
     memo.oninput = () => {
       $("#chars").textContent = memo.value.length + "/500";
     };
     return;
   }
-  if (a === "detail")
-    return modal(
+  if (a === "detail") {
+    modal(
       g.title,
       `<p>${fmt(total(g))} / ${fmt(g.target)}${esc(g.unit)} · ${rate(g)}%</p>` +
         (own
           ? `<button type="button" class="soft" data-a="edit" data-id="${id}">목표 수정</button> <button type="button" class="soft" data-a="delete" data-id="${id}">목표 삭제</button>`
           : "") +
-        "<h3>기록 내역</h3>" +
-        ([...g.records]
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .map(
-            (r) =>
-              `<div class="entry"><div class="row record"><small>${esc(r.date)}${r.start ? " · " + esc(r.start) : ""}${r.end ? "–" + esc(r.end) : ""}</small><b class="push">${fmt(r.value)}${esc(g.unit)}</b>${own ? `<button type="button" data-a="undo" data-id="${id}" data-rid="${r.id}">삭제</button>` : ""}</div>${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}</div>`,
-          )
-          .join("") || "아직 기록이 없어요."),
+        '<section id="progress"></section>',
     );
+    showPeriod(g, own, "all", anchorFor(g));
+    return;
+  }
   if (
     own &&
     ["delete", "undo"].includes(a) &&
