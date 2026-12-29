@@ -271,12 +271,81 @@ function amounts(g, [from, to]) {
   const records = g.records.filter((r) => r.date >= from && r.date < to);
   return { records, sum: total({ records }) };
 }
+const cycles = { year: 1, week: 52, month: 12 };
+const annual = (n, mode) => Number((n * cycles[mode]).toFixed(6));
+const portion = (g, mode) => g.target / cycles[mode];
+const quantity = (n) =>
+  n > 0 && n < 0.01
+    ? fmt(n) || "0"
+    : n.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+function percent(sum, target) {
+  const n = (sum * 100) / target;
+  return (
+    (n > 0 && n < 0.1
+      ? "<0.1"
+      : n < 100 && n >= 99.95
+        ? "99.9"
+        : fmt(Math.round(n * 10) / 10)) + "%"
+  );
+}
+function basis(g) {
+  const unit = esc(g.unit);
+  return `연간 ${fmt(g.target)}${unit} · 주 ${quantity(portion(g, "week"))}${unit} · 월 ${quantity(portion(g, "month"))}${unit}`;
+}
+function targetFields(g) {
+  const mode = g?.cadence || "year";
+  return (
+    `<div class="goalMode" role="radiogroup" aria-label="목표 기준">${Object.entries(
+      { year: "연간 총량", week: "매주", month: "매월" },
+    )
+      .map(
+        ([v, label]) =>
+          `<label><input type="radio" name="cadence" value="${v}" ${v === mode ? "checked" : ""}><span>${label}</span></label>`,
+      )
+      .join("")}</div>` +
+    field(
+      '<span id="targetLabel">목표량</span>',
+      "target",
+      g ? Number(portion(g, mode).toFixed(6)) : "",
+      num,
+    ) +
+    '<div id="preview" aria-live="polite"></div>'
+  );
+}
+function bindPreview() {
+  const form = sheet.querySelector("form");
+  const update = () => {
+    const mode = form.elements.cadence.value;
+    const input = form.elements.target;
+    input.max = Math.floor((1e9 / cycles[mode]) * 1e6) / 1e6;
+    $("#targetLabel").textContent = {
+      year: year + "년 전체 목표량",
+      week: "일주일 목표량",
+      month: "한 달 목표량",
+    }[mode];
+    const target = annual(+input.value, mode);
+    $("#preview").innerHTML =
+      (target > 0
+        ? basis({ target, unit: form.elements.unit.value }) + "<br>"
+        : "") + "1년을 52주, 12개월로 나눠 계산해요.";
+  };
+  form.addEventListener("input", update);
+  update();
+}
 function summary(g) {
   if (!user) return "";
-  const day = anchorFor(g);
-  const unit = esc(g.unit);
-  const current = localDate() === day;
-  return `<div class="overview"><span>${current ? "이번 주" : "주간"} <b>${fmt(amounts(g, period(day, "week")).sum)}${unit}</b></span><span>${current ? "이번 달" : "월간"} <b>${fmt(amounts(g, period(day, "month")).sum)}${unit}</b></span><span class="push">${current ? "상세" : day.slice(5).replace("-", "/") + " 기준"} ›</span></div>`;
+  const day = anchorFor(g),
+    current = localDate() === day;
+  const cell = (mode, label) => {
+    const sum = amounts(g, period(day, mode)).sum,
+      goal = portion(g, mode);
+    return `<section>${label} <em>${percent(sum, goal)}</em><b>${fmt(sum)} / ${quantity(goal)}${esc(g.unit)}</b></section>`;
+  };
+  return `<div class="overview">${cell("week", current ? "이번 주" : "주간")}${cell("month", current ? "이번 달" : "월간")}</div>${current ? "" : `<small>${day.slice(5).replace("-", "/")} 기준</small>`}`;
+}
+function meter(g, mode, sum) {
+  const target = portion(g, mode);
+  return `<div class="meter"><span><strong>${fmt(sum)}${esc(g.unit)}</strong> / ${quantity(target)}${esc(g.unit)}</span><em>${percent(sum, target)}</em></div><div class="bar"><div style="width:${Math.min(100, (sum / target) * 100)}%;background:${colors[g.icon]}"></div></div>`;
 }
 function showPeriod(g, own, mode, day) {
   const panel = $("#progress");
@@ -323,7 +392,7 @@ function showPeriod(g, own, mode, day) {
           fmt(change) +
           unit;
     html += `<div class="range">${btn("prev", "‹", 'aria-label="이전 기간" ' + (from <= min ? "disabled" : ""))}<b>${label}</b>${btn("next", "›", 'aria-label="다음 기간" ' + (to >= max ? "disabled" : ""))}</div>
- <div class="chart"><strong>${fmt(now.sum)}${unit}</strong> <small>${compare}</small>`;
+ <div class="chart">${meter(g, mode, now.sum)}<small>${compare}</small>`;
     const buckets = [];
     for (let start = left; start < right;) {
       const next = month ? period(start, "week")[1] : dayShift(start, 1);
@@ -552,7 +621,7 @@ async function act(a, id, rid) {
         'maxlength="36" placeholder="예: 매일 책 읽기"',
       ) +
         `<label>분야<select name="icon">${icons.map((v, i) => `<option value="${i}" ${g?.icon === i ? "selected" : ""}>${v} ${["달리기", "독서", "저축", "운동", "여행", "기타", "어학", "자격증"][i]}</option>`).join("")}</select></label>` +
-        field(year + "년 목표량", "target", g?.target, num) +
+        targetFields(g) +
         field(
           "단위",
           "unit",
@@ -567,11 +636,12 @@ async function act(a, id, rid) {
           gid: id,
           year,
           icon: +d.icon,
-          target: +d.target,
+          target: annual(+d.target, d.cadence),
         });
         sheet.close();
       },
     );
+    bindPreview();
     return;
   }
   if (a === "choose")
@@ -630,7 +700,7 @@ async function act(a, id, rid) {
   if (a === "detail") {
     modal(
       g.title,
-      `<p>${fmt(total(g))} / ${fmt(g.target)}${esc(g.unit)} · ${rate(g)}%</p>` +
+      `<p>연간 ${fmt(total(g))} / ${fmt(g.target)}${esc(g.unit)} · ${rate(g)}%</p><p class="basis">${basis(g)}</p>` +
         (own
           ? `<button type="button" class="soft" data-a="edit" data-id="${id}">목표 수정</button> <button type="button" class="soft" data-a="delete" data-id="${id}">목표 삭제</button>`
           : "") +

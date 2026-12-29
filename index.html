@@ -462,6 +462,91 @@
       margin: 5px auto;
       border-radius: 6px;
     }
+
+    .overview {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .overview section {
+      min-width: 0;
+    }
+    .overview section + section {
+      border-left: 1px solid #edf0f2;
+      padding-left: 12px;
+    }
+    .overview b {
+      display: block;
+      font-size: 13px;
+      margin-top: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .overview em {
+      font-weight: 750;
+      margin-left: 4px;
+      font-size: 15px;
+    }
+    .basis,
+    #preview {
+      font-size: 13px;
+      line-height: 1.65;
+      color: #526475;
+      background: #f3f8f6;
+      padding: 10px 12px;
+      border-radius: 12px;
+      overflow-wrap: anywhere;
+    }
+    .goalMode {
+      display: flex;
+      gap: 6px;
+      background: #eff3f5;
+      padding: 4px;
+      border-radius: 12px;
+    }
+    .goalMode label {
+      flex: 1;
+      position: relative;
+      text-align: center;
+      margin: 0;
+      cursor: pointer;
+    }
+    .goalMode input {
+      position: absolute;
+      opacity: 0;
+      inset: 0;
+      margin: 0;
+      height: 100%;
+      cursor: pointer;
+    }
+    .goalMode span {
+      display: block;
+      line-height: 42px;
+      color: #667381;
+      border-radius: 10px;
+    }
+    .goalMode input:checked + span {
+      color: #00865f;
+      background: white;
+      box-shadow: 0 1px 4px #16381220;
+    }
+    .goalMode input:focus-visible + span {
+      outline: 2px solid #00865f;
+    }
+    .meter {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .meter em {
+      font-size: 21px;
+      font-weight: 750;
+    }
+    .chart .bar {
+      margin: 9px 0;
+      background: #dce8e4;
+    }
   </style>
   <main>
     <header>
