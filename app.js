@@ -236,7 +236,7 @@ function draw() {
         )
         .join("") ||
         '<p class="muted">초대 링크를 보내고 서로의 목표를 응원해 보세요.</p>')
-    : `<div class="row"><h2>${demo ? "예시 목표" : "전체 목표"} <em>${gs.length}</em></h2><button class="push green" data-a="add">＋ 목표 추가</button></div>` +
+    : `<div class="row"><h2>${demo ? "예시 목표" : "전체 목표"} <em>${gs.length}</em></h2><span class="push"></span>${me && gs.length > 1 ? '<button class="orderBtn" data-a="order">↕ 순서 변경</button>' : ""}<button class="green" data-a="add">＋ 목표 추가</button></div>` +
       (gs.map((g) => card(g, true)).join("") ||
         '<p class="muted">올해 이루고 싶은 목표를 추가해 보세요.</p>');
   const trackable = gs.some((x) => !once(x));
@@ -559,7 +559,105 @@ function join(after) {
     },
   );
 }
+function editOrder() {
+  const items = goals(me);
+  const original = items.map((g) => g.id);
+  let drag = null;
+  modal(
+    "목표 순서 변경",
+    `<p class="orderHint">중요한 목표를 위로 올려 보세요.<br>왼쪽 손잡이를 끌거나 화살표를 누르세요.</p>
+ <div id="orderList">${items.map((g) => `<div class="orderRow" data-goal="${g.id}"><span class="grip" aria-hidden="true">⠿</span><span class="orderName">${icons[g.icon]} ${esc(g.title)}</span><button type="button" aria-label="${esc(g.title)} 위로" data-step="-1">↑</button><button type="button" aria-label="${esc(g.title)} 아래로" data-step="1">↓</button></div>`).join("")}</div>`,
+    "순서 저장",
+    async () => {
+      if (drag) return;
+      const ids = [...list.children].map((row) => row.dataset.goal);
+      if (ids.every((v, i) => v === original[i])) return sheet.close();
+      try {
+        await api("reorder", { year, ids });
+      } catch (error) {
+        if (error.message !== "stale goals") throw error;
+        await api("read");
+        sheet.close();
+        return toast("목표 목록이 바뀌었어요. 다시 정렬해 주세요.");
+      }
+      sheet.close();
+      toast("목표 순서를 저장했어요.");
+    },
+  );
+  const list = $("#orderList");
+  function sync() {
+    for (const row of list.children) {
+      row.querySelector('[data-step="-1"]').disabled =
+        !row.previousElementSibling;
+      row.querySelector('[data-step="1"]').disabled = !row.nextElementSibling;
+    }
+  }
+  sync();
+  list.onclick = (e) => {
+    const b = e.target.closest("[data-step]");
+    if (!b || drag || busy) return;
+    const row = b.parentElement;
+    if (b.dataset.step === "-1") row.previousElementSibling?.before(row);
+    else row.nextElementSibling?.after(row);
+    sync();
+    row.scrollIntoView({ block: "nearest" });
+    (b.disabled ? row.querySelector("button:enabled") : b)?.focus({
+      preventScroll: true,
+    });
+  };
+  list.onpointerdown = (e) => {
+    if (!e.target.closest(".grip") || busy || drag || e.button !== 0) return;
+    e.preventDefault();
+    const row = e.target.closest(".orderRow");
+    drag = {
+      row,
+      pointer: e.pointerId,
+      offset: e.clientY - row.getBoundingClientRect().top,
+      y: e.clientY,
+      next: row.nextElementSibling,
+    };
+    list.setPointerCapture(e.pointerId);
+    row.classList.add("moving");
+    function follow() {
+      if (!drag || drag.row !== row || !sheet.open) return;
+      const bounds = list.getBoundingClientRect();
+      if (drag.y < bounds.top + 26) list.scrollTop -= 7;
+      else if (drag.y > bounds.bottom - 26) list.scrollTop += 7;
+      const before = [...list.children].find((other) => {
+        if (other === row) return false;
+        const r = other.getBoundingClientRect();
+        return drag.y < r.top + r.height / 2;
+      });
+      if ((before || null) !== row.nextElementSibling)
+        list.insertBefore(row, before || null);
+      row.style.transform = "";
+      row.style.transform =
+        "translateY(" +
+        (drag.y - drag.offset - row.getBoundingClientRect().top) +
+        "px)";
+      requestAnimationFrame(follow);
+    }
+    follow();
+  };
+  list.onpointermove = (e) => {
+    if (drag?.pointer === e.pointerId) drag.y = e.clientY;
+  };
+  list.onpointercancel =
+    list.onlostpointercapture =
+    list.onpointerup =
+      (e) => {
+        if (drag?.pointer !== e.pointerId) return;
+        const { row, next } = drag;
+        if (e.type === "pointercancel") list.insertBefore(row, next);
+        row.style.transform = "";
+        row.classList.remove("moving");
+        drag = null;
+        sync();
+      };
+}
+
 async function act(a, id, rid) {
+  if (a === "order" && me) return editOrder();
   const g = members.flatMap((m) => m.goals).find((g) => g.id === id),
     own = goals(me).includes(g);
   if (a === "close") {
